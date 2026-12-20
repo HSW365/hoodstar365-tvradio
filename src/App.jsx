@@ -177,6 +177,7 @@ export default function App() {
             {NAV.map((c) => <a key={c.id} href={'#' + c.id}>{c.name}</a>)}
           </nav>
           {vip && <span className="vipbadge" title="Owner PIN session: placements are free for you">VIP · Owner</span>}
+          <a href="https://hsw365.github.io/HSW365MEDIA/investment/?app=hoodstar365-tvradio" target="_blank" rel="noopener noreferrer" className="btn sm">Investment</a>
           <a href="#merch" className="btn gold sm">Shop</a>
         </div>
       </header>
