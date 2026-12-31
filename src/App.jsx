@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
-import { supabase } from './lib/supabase'
 import {
   CASHAPP, CASHAPP_URL, ORDER_EMAIL, BOOK_EMAIL, TEXT_LINE, STORE_URL, QUEENEE_URL, SPOTIFY_URL, SPOTIFY_EMBED, YOUTUBE_URL, APPLE_URL,
   NAV, SONGS, VIDEOS, VIDEO_KINDS, SEED, SURVIVOR, WEAR, BOOKS, AMAZON_AUTHOR, RATES,
@@ -20,6 +19,9 @@ function useOwnerPin() {
   return on
 }
 
+// Orders are saved by the free HSW365 helper (HSW365MEDIA/chat-relay/tvradio.js), which also sets the prices.
+const ORDER_API = 'https://hsw365-chat.onrender.com/tvradio'
+
 function parseVideo(raw) {
   const url = (raw || '').trim()
   if (!url) return null
@@ -39,12 +41,6 @@ function embedSrc(v) {
   if (v.provider === 'youtube') return `https://www.youtube.com/embed/${v.video_id}?rel=0&modestbranding=1`
   if (v.provider === 'vimeo') return `https://player.vimeo.com/video/${v.video_id}`
   return ''
-}
-
-function newOrderId() {
-  const t = Date.now().toString(36).toUpperCase().slice(-5)
-  const r = Math.random().toString(36).toUpperCase().slice(2, 5)
-  return `HSW-${t}-${r}`
 }
 
 const Ext = ({ href, className, children }) => {
@@ -115,13 +111,6 @@ export default function App() {
 
   const flash = useCallback((m) => { setToast(m); setTimeout(() => setToast(''), 3200) }, [])
 
-  useEffect(() => {
-    let live = true
-    supabase.from('videos').select('*').eq('is_live', true).order('position', { ascending: true })
-      .then(({ data, error }) => { if (live && !error && data && data.length) setVideos(data) })
-    return () => { live = false }
-  }, [])
-
   const current = videos[idx] || null
   const next = () => setIdx((i) => (i + 1) % videos.length)
   const prev = () => setIdx((i) => (i - 1 + videos.length) % videos.length)
@@ -142,22 +131,18 @@ export default function App() {
     if (!form.email.trim() && !form.phone.trim()) { flash('Add an email or phone so we can reach you.'); return }
     if (!cart.length) { flash('Pick at least one placement first.'); return }
     setBusy(true)
-    const oid = newOrderId()
-    const row = {
-      order_id: oid,
-      artist_name: form.artist_name.trim(),
-      email: form.email.trim() || null,
-      phone: form.phone.trim() || null,
-      link: form.link.trim() || null,
-      placements: cart.map((c) => ({ id: c.id, name: c.name, price: c.price })),
-      total: vip ? 0 : total,
-      status: 'pending',
-      notes: vip ? ['Owner VIP: no charge', form.notes.trim()].filter(Boolean).join(' / ') : (form.notes.trim() || null),
-    }
-    const { error } = await supabase.from('submissions').insert(row)
+    let out
+    try {
+      const headers = { 'Content-Type': 'application/json' }
+      if (vip && window.HSW_OWNER_TOKEN) headers['x-hsw-owner'] = window.HSW_OWNER_TOKEN
+      const r = await fetch(ORDER_API, { method: 'POST', headers, body: JSON.stringify({ ...form, placements: cart.map((c) => c.id) }) })
+      out = await r.json()
+      if (!r.ok) out = { error: out.error || 'x' }
+      if (out.error === 'x') throw new Error()
+    } catch { out = { error: 'Could not save your order. Email it to ' + ORDER_EMAIL } }
     setBusy(false)
-    if (error) { flash('Could not save your order. Email it to ' + ORDER_EMAIL); return }
-    setOrder(row)
+    if (out.error) { flash(out.error); return }
+    setOrder({ ...out, artist_name: form.artist_name.trim() })
   }
 
   const field = (k) => ({ value: form[k], onChange: (e) => setForm({ ...form, [k]: e.target.value }) })
@@ -461,6 +446,7 @@ export default function App() {
                 <>
                   <p className="empty">Locked in for <b>{order.artist_name}</b>, total <b>${order.total}</b>. Send payment with your order ID in the note, then email your file if you did not link it.</p>
                   <div className="payline"><span>Cash App</span><b>{CASHAPP}</b></div>
+                  <div className="payline"><span>Zelle</span><b>856-796-8081</b></div>
                   <div className="payline"><span>PayPal</span><b>{ORDER_EMAIL}</b></div>
                 </>
               )}
